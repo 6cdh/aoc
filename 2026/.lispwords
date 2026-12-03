@@ -1,1 +1,2 @@
 (define-syntax-parse-rule 1)
+(define-sequence-syntax 1)

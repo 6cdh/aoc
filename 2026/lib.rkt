@@ -7,7 +7,8 @@
          racket/port
          racket/string
          syntax/parse/define
-         (for-syntax syntax/parse))
+         (for-syntax syntax/parse
+                     racket/base))
 
 (provide @D
          string->number/strict
@@ -19,7 +20,8 @@
          frequencies
          hash-top-k
          rotate-left
-         rotate-right)
+         rotate-right
+         in-pairs)
 
 (define (dbg-report expr-datum vals)
   (match vals
@@ -81,3 +83,42 @@
 
 (define (rotate-right k lst)
   (rotate-left (- k) lst))
+
+(define-sequence-syntax in-pairs
+  (lambda () #'in-pairs/proc)
+  (lambda (stx)
+    (syntax-parse stx
+      [[(a:id b:id) (_ vec-expr:expr)]
+       #'[(a b)
+          (:do-in
+            ([(v n) (let ([v vec-expr])
+                      (values v (vector-length v)))])
+            (void)
+            ([i 0] [j 1])
+            (< j n)
+            ([(a) (vector-ref v i)]
+             [(b) (vector-ref v j)])
+            #t
+            #t
+            [(if (< (+ j 1) n) i (+ i 1))
+             (if (< (+ j 1) n) (+ j 1) (+ i 2))])]])))
+
+(define (in-pairs/proc vec)
+  (define n (vector-length vec))
+  (make-do-sequence
+    (lambda ()
+      (values
+        (lambda (pos)
+          (values (vector-ref vec (car pos)) (vector-ref vec (cdr pos))))
+        (lambda (pos)
+          (define i (car pos))
+          (define j (add1 (cdr pos)))
+          (cond
+            [(< j n) (cons i j)]
+            [(< (+ i 2) n) (cons (add1 i) (+ i 2))]
+            [else #f]))
+        (if (< n 2) #f (cons 0 1))
+        (lambda (pos) pos)
+        #f
+        #f))))
+
