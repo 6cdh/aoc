@@ -100,6 +100,7 @@
   (define input (read-input day source))
   (for ([sym (in-list parts)])
     (define fn (dynamic-require (day-source-file day) sym))
+    (collect-garbage)
     (define t0 (current-inexact-monotonic-milliseconds))
     (define gc0 (current-gc-milliseconds))
     (define answer (with-input-from-string input fn))
