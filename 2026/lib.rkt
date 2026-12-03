@@ -58,9 +58,9 @@
 (define (top-k k lst [>? >] #:key [key values] #:cache-keys? [cache-keys? #f])
   (take-at-most k (sort lst >? #:key key #:cache-keys? cache-keys?)))
 
-(define (frequencies lst)
+(define (frequencies seq)
   (define dict (make-hash))
-  (for ([v (in-list lst)])
+  (for ([v seq])
     (hash-update! dict v add1 0))
   dict)
 
