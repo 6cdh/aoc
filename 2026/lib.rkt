@@ -2,7 +2,8 @@
 
 ;; Shared AoC 2026 Racket utilities
 
-(require racket/match
+(require racket/list
+         racket/match
          racket/port
          racket/string
          syntax/parse/define
@@ -16,7 +17,9 @@
          take-at-most
          top-k
          frequencies
-         hash-top-k)
+         hash-top-k
+         rotate-left
+         rotate-right)
 
 (define (dbg-report expr-datum vals)
   (match vals
@@ -67,3 +70,14 @@
 ;; Return the top k keys of a `key -> score` hash ordered by value.
 (define (hash-top-k k h [>? >])
   (map car (top-k k (hash->list h) >? #:key cdr)))
+
+(define (rotate-left k lst)
+  (cond
+    [(null? lst) '()]
+    [else
+     (define-values (head tail)
+       (split-at lst (modulo k (length lst))))
+     (append tail head)]))
+
+(define (rotate-right k lst)
+  (rotate-left (- k) lst))
