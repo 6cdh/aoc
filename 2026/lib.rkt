@@ -63,6 +63,12 @@
 (define (top-k k lst [>? >] #:key [key values] #:cache-keys? [cache-keys? #f])
   (take-at-most k (sort lst >? #:key key #:cache-keys? cache-keys?)))
 
+(module+ test
+  (require rackunit)
+
+  (check-equal? (take-at-most 2 '(10 20 30)) '(10 20))
+  (check-equal? (top-k 2 '(3 1 4 2)) '(4 3)))
+
 (define (frequencies seq)
   (define dict (make-hash))
   (for ([v seq])
@@ -72,6 +78,10 @@
 ;; Return the top k keys of a `key -> score` hash ordered by value.
 (define (hash-top-k k h [>? >])
   (map car (top-k k (hash->list h) >? #:key cdr)))
+
+(module+ test
+  (check-equal? (frequencies '(a b a)) (make-hash '((a . 2) (b . 1))))
+  (check-equal? (hash-top-k 2 #hash((a . 1) (b . 5) (c . 3))) '(b c)))
 
 (define (rotate-left k lst)
   (cond
@@ -83,6 +93,10 @@
 
 (define (rotate-right k lst)
   (rotate-left (- k) lst))
+
+(module+ test
+  (check-equal? (rotate-left 2 '(a b c d)) '(c d a b))
+  (check-equal? (rotate-right 1 '(a b c d)) '(d a b c)))
 
 (define-sequence-syntax in-pairs
   (lambda () #'in-pairs/proc)
@@ -121,4 +135,9 @@
         (lambda (pos) pos)
         #f
         #f))))
+
+(module+ test
+  (check-equal? (for/list ([(a b) (in-pairs #(1 2 3))])
+                  (cons a b))
+                '((1 . 2) (1 . 3) (2 . 3))))
 
