@@ -47,7 +47,7 @@
   num)
 
 (define (read-strings [sep #px"\\s+"])
-  (string-split (port->string) sep))
+  (string-split (port->string) sep #:repeat? #t))
 
 (define (read-list build [sep #px"\\s+"])
   (map build (read-strings sep)))
