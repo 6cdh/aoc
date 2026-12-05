@@ -7,15 +7,17 @@
 
 (provide part1 part2)
 
-(define-syntax-parse-rule (Inst (name:id data:id ...))
+(define-syntax-parse-rule (define-inst (name:id data:id ...))
   (struct name (data ...) #:transparent #:authentic #:sealed))
 
-(Inst (APPEND A))
-(Inst (MUL A))
-(Inst (DIV A))
-(Inst (REPLACE A B))
-(Inst (OCT))
-(Inst (BKSP))
+(define-inst (APPEND A))
+(define-inst (MUL A))
+(define-inst (DIV A))
+(define-inst (REPLACE A B))
+(define-inst (OCT))
+(define-inst (BKSP))
+
+(define LIMIT 10000)
 
 (define (compile button)
   (match button
@@ -26,38 +28,43 @@
     ["oct" (OCT)]
     ["bksp" (BKSP)]))
 
-(define (interpret inst C)
+(define (interpret inst R)
   (match inst
-    [(APPEND A) (+ (* C 10) A)]
-    [(MUL A) (* C A)]
-    [(DIV A) (quotient C A)]
-    [(REPLACE A B) (string->number (string-replace (number->string C) A B))]
-    [(OCT) (string->number (number->string C 8))]
-    [(BKSP) (quotient C 10)]))
+    [(APPEND A) (+ (* R 10) A)]
+    [(MUL A) (* R A)]
+    [(DIV A) (quotient R A)]
+    [(REPLACE A B) (string->number (string-replace (number->string R) A B))]
+    [(OCT) (string->number (number->string R 8))]
+    [(BKSP) (quotient R 10)]))
 
-(define (search-results buttons
-                        #:max-depth [max-depth #f])
-  (define limit 10000)
-  (define all (make-vector limit #f))
+(define (all-sum/bfs instructions
+                     #:max-depth [max-depth +inf.0])
+  (define has? (make-vector LIMIT #f))
 
-  (define (search C depth)
-    (for* ([b (in-list buttons)]
-           [C2 (in-value (interpret b C))]
-           #:when (and (< C2 limit)
-                       (or max-depth (not (vector-ref all C2)))))
-      (vector-set! all C2 #t)
-      (when (or (not max-depth) (< depth max-depth))
-        (search C2 (add1 depth)))))
+  (define (search depth Rs)
+    (define next-Rs
+      (for*/list ([C (in-list Rs)]
+                  [b (in-list instructions)]
+                  [C2 (in-value (interpret b C))]
+                  #:when (and (< C2 LIMIT)
+                              (not (vector-ref has? C2))))
+        (vector-set! has? C2 #t)
+        C2))
 
-  (search 0 1)
-  (for/sum ([r (in-range limit)]
-            #:when (vector-ref all r))
+    (when (and (pair? next-Rs)
+               (< depth max-depth))
+      (search (add1 depth) next-Rs)))
+
+  (vector-set! has? 0 #t)
+  (search 1 '(0))
+  (for/sum ([r (in-range LIMIT)]
+            #:when (vector-ref has? r))
     r))
 
 (define (part1)
   (define instructions (map compile (read-strings #px"[\\s\\[\\]]")))
-  (search-results instructions #:max-depth 3))
+  (all-sum/bfs instructions #:max-depth 3))
 
 (define (part2)
   (define instructions (map compile (read-strings #px"[\\s\\[\\]]")))
-  (search-results instructions))
+  (all-sum/bfs instructions))
