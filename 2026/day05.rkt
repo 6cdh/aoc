@@ -6,6 +6,14 @@
 
 (provide part1 part2)
 
+(define (part1)
+  (define instructions (map compile (read-strings #px"[\\s\\[\\]]")))
+  (all-sum/bfs instructions #:max-depth 3))
+
+(define (part2)
+  (define instructions (map compile (read-strings #px"[\\s\\[\\]]")))
+  (all-sum/bfs instructions))
+
 (define-syntax-parse-rule (define-inst (name:id data:id ...))
   (struct name (data ...) #:transparent #:authentic #:sealed))
 
@@ -66,11 +74,3 @@
   (for/sum ([r (in-range LIMIT)]
             #:when (vector-ref results r))
     r))
-
-(define (part1)
-  (define instructions (map compile (read-strings #px"[\\s\\[\\]]")))
-  (all-sum/bfs instructions #:max-depth 3))
-
-(define (part2)
-  (define instructions (map compile (read-strings #px"[\\s\\[\\]]")))
-  (all-sum/bfs instructions))
