@@ -1,2 +1,3 @@
 (define-syntax-parse-rule 1)
 (define-sequence-syntax 1)
+(define-fast-sequence 1)

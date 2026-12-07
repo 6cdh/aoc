@@ -5,6 +5,7 @@
 (require racket/list
          racket/match
          racket/port
+         racket/set
          racket/string
          syntax/parse/define
          (for-syntax syntax/parse
@@ -21,7 +22,12 @@
          hash-top-k
          rotate-left
          rotate-right
-         in-pairs)
+         define-fast-sequence
+         in-pairs
+         make-vector-marker
+         make-set-marker
+         in-bfs
+         in-bfs-layers)
 
 (define (dbg-report expr-datum vals)
   (match vals
@@ -98,46 +104,162 @@
   (check-equal? (rotate-left 2 '(a b c d)) '(c d a b))
   (check-equal? (rotate-right 1 '(a b c d)) '(d a b c)))
 
-(define-sequence-syntax in-pairs
-  (lambda () #'in-pairs/proc)
-  (lambda (stx)
-    (syntax-parse stx
-      [[(a:id b:id) (_ vec-expr:expr)]
-       #'[(a b)
-          (:do-in
-            ([(v n) (let ([v vec-expr])
-                      (values v (vector-length v)))])
-            (void)
-            ([i 0] [j 1])
-            (< j n)
-            ([(a) (vector-ref v i)]
-             [(b) (vector-ref v j)])
-            #t
-            #t
-            [(if (< (+ j 1) n) i (+ i 1))
-             (if (< (+ j 1) n) (+ j 1) (+ i 2))])]])))
+(define-syntax-parse-rule
+  (define-fast-sequence/positional
+    (name:id arg:id ...)
+    (~optional (~seq #:let ([let-var:id let-expr:expr] ...))
+               #:defaults ([(let-var 1) '()] [(let-expr 1) '()]))
+    #:state ([state-var:id state-init:expr] ...)
+    #:while while-expr:expr
+    #:yield [yield-expr:expr ...]
+    #:next next-expr:expr)
+  #:with (fallback-proc arg-expr ...) (generate-temporaries #'(name arg ...))
+  #:with (bind-id ...) (generate-temporaries #'(yield-expr ...))
+  (begin
+    (define-sequence-syntax name
+      (λ () #'fallback-proc)
+      (λ (clause-stx)
+        (syntax-parse clause-stx
+          [[((~var bind-id id) ...)
+            (_ (~var arg-expr expr) ...)]
+           (syntax
+             [(bind-id ...)
+              (:do-in
+                ([(arg ... let-var ... state-var ...)
+                  (let* ([arg arg-expr] ...
+                         [let-var let-expr] ...
+                         [state-var state-init] ...)
+                    (values arg ... let-var ... state-var ...))])
+                (void)
+                ([_pos #f])
+                while-expr
+                ([(bind-id) yield-expr] ...)
+                #t
+                #t
+                [(begin
+                   (set!-values (state-var ...) next-expr)
+                   #f)])])]
+          [_ #f])))
+    (define (fallback-proc arg ...)
+      (make-do-sequence
+        (λ ()
+          (let* ([let-var let-expr] ...)
+            (define state-var state-init) ...
+            (values (λ (_) (values yield-expr ...))
+                    (λ (_)
+                      (set!-values (state-var ...) next-expr)
+                      #f)
+                    #f
+                    (λ (_) while-expr)
+                    #f
+                    #f)))))))
 
-(define (in-pairs/proc vec)
-  (define n (vector-length vec))
-  (make-do-sequence
-    (lambda ()
-      (values
-        (lambda (pos)
-          (values (vector-ref vec (car pos)) (vector-ref vec (cdr pos))))
-        (lambda (pos)
-          (define i (car pos))
-          (define j (add1 (cdr pos)))
-          (cond
-            [(< j n) (cons i j)]
-            [(< (+ i 2) n) (cons (add1 i) (+ i 2))]
-            [else #f]))
-        (if (< n 2) #f (cons 0 1))
-        (lambda (pos) pos)
-        #f
-        #f))))
+(define no-kw-arg (gensym 'no-kw-arg))
+
+(struct lazy-sequence (thunk)
+  #:authentic
+  #:sealed
+  #:property prop:sequence (λ (s) ((lazy-sequence-thunk s))))
+
+(define-syntax-parse-rule
+  (define-fast-sequence/kw
+    (name:id arg:id ... (~seq kw:keyword [kw-var:id kw-default:expr]) ...)
+    pos-seq:id)
+  #:with (fallback-proc arg-expr ...) (generate-temporaries #'(name arg ...))
+  #:with (kw-expr ...) (generate-temporaries #'(kw-var ...))
+  #:with (kw-val ...) (generate-temporaries #'(kw-var ...))
+  (begin
+    (define-sequence-syntax name
+      (λ () #'fallback-proc)
+      (λ (clause-stx)
+        (syntax-parse clause-stx
+          [[(bind-id:id (... ...))
+            (_ (~var arg-expr expr) ...
+               (~alt (~optional (~seq kw (~var kw-expr expr))
+                                #:defaults ([kw-expr (syntax kw-default)])) ...)
+               (... ...))]
+           (syntax [(bind-id (... ...)) (pos-seq arg-expr ... kw-expr ...)])]
+          [_ #f])))
+    (define (fallback-proc arg ... (~@ kw [kw-val no-kw-arg]) ...)
+      (lazy-sequence
+        (λ ()
+          (let* ([kw-var (if (eq? kw-val no-kw-arg) kw-default kw-val)] ...)
+            (pos-seq arg ... kw-var ...)))))))
+
+(define-syntax (define-fast-sequence stx)
+  (syntax-parse stx
+    [(_ (name:id arg:id ...) clause ...)
+     #'(define-fast-sequence/positional (name arg ...) clause ...)]
+    [(_ (name:id arg:id ... (~seq kw:keyword [kw-var:id kw-default:expr]) ...+) clause ...)
+     #:with (pos-seq) (generate-temporaries #'(name))
+     #'(begin
+         (define-fast-sequence/positional (pos-seq arg ... kw-var ...) clause ...)
+         (define-fast-sequence/kw (name arg ... (~@ kw [kw-var kw-default]) ...) pos-seq))]))
+
+(define-fast-sequence (in-pairs vec)
+  #:let ([n (vector-length vec)])
+  #:state ([i 0] [j 1])
+  #:while (< j n)
+  #:yield [(vector-ref vec i) (vector-ref vec j)]
+  #:next (if (< (+ j 1) n)
+             (values i (+ j 1))
+             (values (+ i 1) (+ i 2))))
 
 (module+ test
   (check-equal? (for/list ([(a b) (in-pairs #(1 2 3))])
                   (cons a b))
                 '((1 . 2) (1 . 3) (2 . 3))))
+
+(define (make-vector-marker limit)
+  (define seen (make-vector limit #f))
+  (λ (x)
+    (cond
+      [(vector-ref seen x) #f]
+      [else
+       (vector-set! seen x #t)
+       #t])))
+
+(define (make-set-marker)
+  (define seen (mutable-set))
+  (λ (x)
+    (cond
+      [(set-member? seen x) #f]
+      [else
+       (set-add! seen x)
+       #t])))
+
+(define-fast-sequence (in-bfs start neighbors #:mark! [mark! (make-set-marker)])
+  #:state ([depth 0]
+           [layer (if (mark! start) (list start) '())]
+           [next-layer-rev '()])
+  #:while (pair? layer)
+  #:yield [(car layer) depth]
+  #:next (let ([next-queue-rev*
+                (for/fold ([acc next-layer-rev])
+                          ([v (neighbors (car layer))]
+                           #:when (mark! v))
+                  (cons v acc))])
+           (if (pair? (cdr layer))
+               (values depth (cdr layer) next-queue-rev*)
+               (values (add1 depth) (reverse next-queue-rev*) '()))))
+
+(define-fast-sequence (in-bfs-layers starts neighbors #:mark! [mark! (make-set-marker)])
+  #:state ([layer
+            (for/list ([s starts]
+                       #:when (mark! s))
+              s)])
+  #:while (pair? layer)
+  #:yield [layer]
+  #:next (for*/list ([u (in-list layer)]
+                     [v (neighbors u)]
+                     #:when (mark! v))
+           v))
+
+(module+ test
+  (check-equal? (for/list ([(n d) (in-bfs 0 (λ (x) (if (< x 2) (list (add1 x)) '())))])
+                  (cons n d))
+                '((0 . 0) (1 . 1) (2 . 2)))
+  (check-equal? (for/list ([layer (in-bfs-layers '(0) (λ (x) (if (< x 2) (list (add1 x)) '())))])
+                  layer)
+                '((0) (1) (2))))
 

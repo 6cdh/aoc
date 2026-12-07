@@ -54,23 +54,14 @@
 
 (define (all-sum/bfs instructions
                      #:max-depth [max-depth +inf.0])
-  (define results (make-vector LIMIT #f))
+  (define (next-states r)
+    (for*/list ([inst (in-list instructions)]
+                [next (in-value (interpret inst r))]
+                #:when (< next LIMIT))
+      next))
 
-  (define (search depth Rs)
-    (define next-Rs
-      (for*/list ([R (in-list Rs)]
-                  [b (in-list instructions)]
-                  [next-R (in-value (interpret b R))]
-                  #:when (and (< next-R LIMIT)
-                              (not (vector-ref results next-R))))
-        (vector-set! results next-R #t)
-        next-R))
-
-    (when (and (pair? next-Rs) (< depth max-depth))
-      (search (add1 depth) next-Rs)))
-
-  (vector-set! results 0 #t)
-  (search 1 '(0))
-  (for/sum ([r (in-range LIMIT)]
-            #:when (vector-ref results r))
-    r))
+  (for/sum ([layer (in-bfs-layers '(0) next-states #:mark! (make-vector-marker LIMIT))]
+            [depth (in-naturals)]
+            #:final (= depth max-depth))
+    (for/sum ([result (in-list layer)])
+      result)))
