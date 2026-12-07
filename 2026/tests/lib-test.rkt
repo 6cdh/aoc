@@ -98,6 +98,38 @@
                   (cons i n))
                 expected))
 
+(test-case "in-dfs traversal, cycles, runtime fallback, and no-marker"
+  (define (graph-neighbors u)
+    (case u
+      [(a) '(b c)]
+      [(b) '(a d)]
+      [(c) '(d e)]
+      [(d) '(b c)]
+      [(e) '(a)]
+      [else '()]))
+
+  ;; Cyclic graph terminates and visits each reachable node once.
+  (define expected '(a c e d b))
+  (check-equal? (for/list ([u (in-dfs 'a graph-neighbors (set-marker))])
+                  u)
+                expected)
+
+  ;; Runtime fallback matches fast path.
+  (define seq (in-dfs 'a graph-neighbors (set-marker)))
+  (check-equal? (for/list ([u seq])
+                  u)
+                expected)
+
+  ;; no-marker disables deduplication (e.g. for tree/DAG path enumeration).
+  (define (dag-neighbors u)
+    (case u
+      [(a) '(b c)]
+      [(b c) '(d)]
+      [else '()]))
+  (check-equal? (for/list ([u (in-dfs 'a dag-neighbors no-marker)])
+                  u)
+                '(a c d b d)))
+
 (test-case "in-bfs traversal, cycles, early stop, and custom mark!"
   (define (graph-neighbors u)
     (case u
@@ -110,48 +142,45 @@
 
   ;; Cyclic graph terminates and visits each node once at its shortest depth.
   (define expected '((a . 0) (b . 1) (c . 1) (d . 2) (e . 2)))
-  (check-equal? (for/list ([(u d) (in-bfs 'a graph-neighbors)])
+  (check-equal? (for/list ([(u d) (in-bfs 'a graph-neighbors (set-marker))])
                   (cons u d))
                 expected)
 
-  ;; Runtime fallback matches fast path and is reusable when #:mark! is default.
-  (define seq (in-bfs 'a graph-neighbors))
-  (check-equal? (for/list ([(u d) seq])
-                  (cons u d))
-                expected)
+  ;; Runtime fallback matches fast path.
+  (define seq (in-bfs 'a graph-neighbors (set-marker)))
   (check-equal? (for/list ([(u d) seq])
                   (cons u d))
                 expected)
 
   ;; Isolated start node.
-  (check-equal? (for/list ([(u d) (in-bfs 'solo (λ (_) '()))])
+  (check-equal? (for/list ([(u d) (in-bfs 'solo (λ (_) '()) (set-marker))])
                   (cons u d))
                 '((solo . 0)))
 
   ;; Early stop via #:break and shortest-path lookup via for/first.
-  (check-equal? (for/list ([(u d) (in-bfs 'a graph-neighbors)]
+  (check-equal? (for/list ([(u d) (in-bfs 'a graph-neighbors (set-marker))]
                            #:break (> d 1))
                   (cons u d))
                 '((a . 0) (b . 1) (c . 1)))
-  (check-equal? (for/first ([(u d) (in-bfs 'a graph-neighbors)]
+  (check-equal? (for/first ([(u d) (in-bfs 'a graph-neighbors (set-marker))]
                             #:when (eq? u 'e))
                   d)
                 2)
 
-  ;; Custom #:mark! policy bounding integers and rejecting start.
-  (define (make-bounded-marker limit)
-    (define mark! (make-vector-marker limit))
+  ;; Custom mark! policy bounding integers and rejecting start.
+  (define (bounded-marker limit)
+    (define mark! (vector-marker limit))
     (λ (x)
       (and (<= 0 x) (< x limit) (mark! x))))
 
   (check-equal? (for/list ([(n d) (in-bfs 1
                                           (λ (x) (list (+ x 1) (* x 2)))
-                                          #:mark! (make-bounded-marker 5))])
+                                          (bounded-marker 5))])
                   (cons n d))
                 '((1 . 0) (2 . 1) (3 . 2) (4 . 2)))
   (check-equal? (for/list ([(n d) (in-bfs 5
                                           (λ (x) (list (+ x 1)))
-                                          #:mark! (make-bounded-marker 5))])
+                                          (bounded-marker 5))])
                   (cons n d))
                 '()))
 
@@ -167,16 +196,16 @@
       [else '()]))
 
   ;; Single-start and multi-source (including duplicate starts deduplicated at depth 0).
-  (check-equal? (for/list ([layer (in-bfs-layers '(a) graph-neighbors)])
+  (check-equal? (for/list ([layer (in-bfs-layers '(a) graph-neighbors (set-marker))])
                   layer)
                 '((a) (b c) (d e) (f)))
   (define multi-expected '((a f) (b c d e)))
-  (check-equal? (for/list ([layer (in-bfs-layers '(a f a) graph-neighbors)])
+  (check-equal? (for/list ([layer (in-bfs-layers '(a f a) graph-neighbors (set-marker))])
                   layer)
                 multi-expected)
 
   ;; Empty starts produces no layers.
-  (check-equal? (for/list ([layer (in-bfs-layers '() graph-neighbors)])
+  (check-equal? (for/list ([layer (in-bfs-layers '() graph-neighbors (set-marker))])
                   layer)
                 '())
 
@@ -185,7 +214,7 @@
   (define (tracking-neighbors u)
     (set! expanded (cons u expanded))
     (graph-neighbors u))
-  (check-equal? (for/list ([layer (in-bfs-layers '(a) tracking-neighbors)]
+  (check-equal? (for/list ([layer (in-bfs-layers '(a) tracking-neighbors (set-marker))]
                            [depth (in-naturals)]
                            #:final (= depth 1))
                   (cons depth layer))
@@ -193,22 +222,19 @@
   ;; Only depth-0 node 'a should have been expanded to produce layer 1.
   (check-equal? expanded '(a))
 
-  ;; Custom #:mark! policy.
-  (define (make-even-marker limit)
-    (define mark! (make-vector-marker limit))
+  ;; Custom mark! policy.
+  (define (even-marker limit)
+    (define mark! (vector-marker limit))
     (λ (x)
       (and (<= 0 x) (< x limit) (even? x) (mark! x))))
   (check-equal? (for/list ([layer (in-bfs-layers '(0 1)
                                                  (λ (x) (list (+ x 1) (+ x 2)))
-                                                 #:mark! (make-even-marker 10))])
+                                                 (even-marker 10))])
                   layer)
                 '((0) (2) (4) (6) (8)))
 
-  ;; Runtime fallback matches fast path and is reusable across iterations.
-  (define seq (in-bfs-layers '(a f a) graph-neighbors))
-  (check-equal? (for/list ([layer seq])
-                  layer)
-                multi-expected)
+  ;; Runtime fallback matches fast path.
+  (define seq (in-bfs-layers '(a f a) graph-neighbors (set-marker)))
   (check-equal? (for/list ([layer seq])
                   layer)
                 multi-expected))

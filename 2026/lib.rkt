@@ -24,8 +24,10 @@
          rotate-right
          define-fast-sequence
          in-pairs
-         make-vector-marker
-         make-set-marker
+         vector-marker
+         set-marker
+         no-marker
+         in-dfs
          in-bfs
          in-bfs-layers)
 
@@ -210,7 +212,7 @@
                   (cons a b))
                 '((1 . 2) (1 . 3) (2 . 3))))
 
-(define (make-vector-marker limit)
+(define (vector-marker limit)
   (define seen (make-vector limit #f))
   (λ (x)
     (cond
@@ -219,7 +221,7 @@
        (vector-set! seen x #t)
        #t])))
 
-(define (make-set-marker)
+(define (set-marker)
   (define seen (mutable-set))
   (λ (x)
     (cond
@@ -228,22 +230,34 @@
        (set-add! seen x)
        #t])))
 
-(define-fast-sequence (in-bfs start neighbors #:mark! [mark! (make-set-marker)])
+(define (no-marker _)
+  #t)
+
+(define-fast-sequence (in-dfs start neighbors mark!)
+  #:state ([stack (if (mark! start) (list start) '())])
+  #:while (pair? stack)
+  #:yield [(car stack)]
+  #:next (for/fold ([acc (cdr stack)])
+                   ([v (neighbors (car stack))]
+                    #:when (mark! v))
+           (cons v acc)))
+
+(define-fast-sequence (in-bfs start neighbors mark!)
   #:state ([depth 0]
            [layer (if (mark! start) (list start) '())]
            [next-layer-rev '()])
   #:while (pair? layer)
   #:yield [(car layer) depth]
-  #:next (let ([next-queue-rev*
+  #:next (let ([next-layer-rev*
                 (for/fold ([acc next-layer-rev])
                           ([v (neighbors (car layer))]
                            #:when (mark! v))
                   (cons v acc))])
            (if (pair? (cdr layer))
-               (values depth (cdr layer) next-queue-rev*)
-               (values (add1 depth) (reverse next-queue-rev*) '()))))
+               (values depth (cdr layer) next-layer-rev*)
+               (values (add1 depth) (reverse next-layer-rev*) '()))))
 
-(define-fast-sequence (in-bfs-layers starts neighbors #:mark! [mark! (make-set-marker)])
+(define-fast-sequence (in-bfs-layers starts neighbors mark!)
   #:state ([layer
             (for/list ([s starts]
                        #:when (mark! s))
@@ -256,10 +270,13 @@
            v))
 
 (module+ test
-  (check-equal? (for/list ([(n d) (in-bfs 0 (λ (x) (if (< x 2) (list (add1 x)) '())))])
+  (check-equal? (for/list ([n (in-dfs 0 (λ (x) (if (< x 2) (list (add1 x)) '())) (set-marker))])
+                  n)
+                '(0 1 2))
+  (check-equal? (for/list ([(n d) (in-bfs 0 (λ (x) (if (< x 2) (list (add1 x)) '())) (set-marker))])
                   (cons n d))
                 '((0 . 0) (1 . 1) (2 . 2)))
-  (check-equal? (for/list ([layer (in-bfs-layers '(0) (λ (x) (if (< x 2) (list (add1 x)) '())))])
+  (check-equal? (for/list ([layer (in-bfs-layers '(0) (λ (x) (if (< x 2) (list (add1 x)) '())) (set-marker))])
                   layer)
                 '((0) (1) (2))))
 

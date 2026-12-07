@@ -60,7 +60,7 @@
                 #:when (< next LIMIT))
       next))
 
-  (for/sum ([layer (in-bfs-layers '(0) next-states #:mark! (make-vector-marker LIMIT))]
+  (for/sum ([layer (in-bfs-layers '(0) next-states (vector-marker LIMIT))]
             [depth (in-naturals)]
             #:final (= depth max-depth))
     (for/sum ([result (in-list layer)])
