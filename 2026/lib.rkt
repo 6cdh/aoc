@@ -12,6 +12,7 @@
                      racket/base))
 
 (provide @D
+         infix
          string->number/strict
          read-strings
          read-list
@@ -47,6 +48,23 @@
     (λ () expr)
     (λ vals
       (dbg-report 'expr vals))))
+
+(define-syntax (infix stx)
+  (syntax-parse stx
+    [(_ a:expr)
+     #'a]
+    [(_ a:expr op:expr b:expr rest:expr ...)
+     #'(infix (op a b) rest ...)]))
+
+(module+ test
+  (require rackunit)
+
+  (check-equal? (infix 42) 42)
+  (check-equal? (infix 1 + 2 * 3) 9)
+  (check-equal? (infix 10 - 3 - 2) 5)
+  (check-equal? (infix 7 quotient 2) 3)
+  (check-equal? (infix 7 modulo 3) 1)
+  (check-equal? (infix (sub1 5) * 5 quotient 2) 10))
 
 (define (string->number/strict str)
   (define num (string->number str))
