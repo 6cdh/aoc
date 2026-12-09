@@ -5,6 +5,8 @@
 
 (provide part1 part2)
 
+;; Solve system of linear equations: Gauss-Jordan elimination
+
 (define (part1)
   (solve! (read-rows) "SHOVEL"))
 
