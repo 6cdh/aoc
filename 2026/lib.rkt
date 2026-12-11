@@ -51,20 +51,30 @@
 
 (define-syntax (infix stx)
   (syntax-parse stx
-    [(_ a:expr)
-     #'a]
-    [(_ a:expr op:expr b:expr rest:expr ...)
-     #'(infix (op a b) rest ...)]))
+    #:datum-literals (+ - * / quotient modulo)
+    [(_ a ...+ (~and op (~or + -)) b ...+)
+     #'(op (infix a ...) (infix b ...))]
+    [(_ a ...+ (~and op (~or * / quotient modulo)) b ...+)
+     #'(op (infix a ...) (infix b ...))]
+    [(_ (a ...+ (~and op (~or + - * / quotient modulo)) b ...+))
+     #'(infix a ... op b ...)]
+    [(_ a)
+     #'a]))
 
 (module+ test
   (require rackunit)
 
   (check-equal? (infix 42) 42)
-  (check-equal? (infix 1 + 2 * 3) 9)
+  (check-equal? (infix 1 + 2 * 3) 7)
+  (check-equal? (infix (1 + 2) * 3) 9)
   (check-equal? (infix 10 - 3 - 2) 5)
+  (check-equal? (infix 10 - 3 + 2) 9)
+  (check-equal? (infix 20 / 4 * 2) 10)
   (check-equal? (infix 7 quotient 2) 3)
   (check-equal? (infix 7 modulo 3) 1)
-  (check-equal? (infix (sub1 5) * 5 quotient 2) 10))
+  (check-equal? (infix (sub1 5) * 5 quotient 2) 10)
+  (check-equal? (infix (max 1 2) + 3) 5)
+  (check-equal? (infix ((integer-sqrt (infix 8 * 6 - 7)) + 1) quotient 2) 3))
 
 (define (string->number/strict str)
   (define num (string->number str))

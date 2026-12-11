@@ -17,26 +17,38 @@
   (match-define (pregexp #px"Seed: (.+)" (list _ seed)) (read-line))
   (match-define (pregexp #px"Password start: (.+)" (list _ password-start)) (read-line))
   (match-define (pregexp #px"Password length: (.+)" (list _ password-length)) (read-line))
-  (values seed
-          (sub1 (string->number password-start))
-          (string->number password-length)))
+  (values seed (string->number password-start) (string->number password-length)))
 
 (define (extract-password seed start len)
   (list->string
     (for/list ([i (in-range start (+ start len))])
-      (char-at seed i))))
+      (i-th-char seed i))))
 
-;; Step s appends s characters in reverse from [s - 1, 2s - 2]
-(define (char-at seed i)
+;; Use 1-based index: step s writes strings in [s, 2s - 1] in reverse,
+;; then append as substring [n + T(s - 1) + 1, n + T(s)], T(s) is
+;; (added-after-step s) below.
+(define (i-th-char seed i)
   (define n (string-length seed))
-  (cond [(< i n) (string-ref seed i)]
-        [else
-         (define sqrt_b^2-4ac (integer-sqrt (infix i - n * 8 + 1)))
-         (define step (infix 1 + sqrt_b^2-4ac quotient 2))
-         (define step-start-pos (length-after-steps (sub1 step) n))
-         (define offset (- i step-start-pos))
-         (char-at seed (infix step + step - 2 - offset))]))
+  (cond
+    [(<= i n) (string-ref seed (sub1 i))]
+    [else
+     (define added (- i n))
+     (define s (how-many-steps-to-cover added))
+     (define offset (- (added-after-step s) added))
+     (i-th-char seed (+ s offset))]))
 
-(define (length-after-steps step seed-size)
-  (infix (infix step + 1) * step quotient 2 + seed-size))
+;; T(s) = s(s + 1) / 2
+(define (added-after-step s)
+  (infix (s + 1) * s quotient 2))
+
+;; Smallest s with T(s - 1) < k <= T(s):
+;; => s(s - 1)/2 < k <= s(s + 1)/2
+;; => s(s - 1)/2 <= k - 1 < s(s + 1)/2
+;; multiply by 8, then add 1:
+;; => (2s - 1)^2 <= 8k - 7 < (2s + 1)^2
+;; => 2s - 1 <= sqrt(8k - 7) < 2s + 1
+;; => 2s <= sqrt(8k - 7) + 1 < 2s + 2
+;; => s <= (sqrt(8k - 7) + 1) / 2 < s + 1
+(define (how-many-steps-to-cover k)
+  (infix ((integer-sqrt (infix 8 * k - 7)) + 1) quotient 2))
 
