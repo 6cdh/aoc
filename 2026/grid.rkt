@@ -8,6 +8,7 @@
          vec2-map vec2+ vec2-
          vec2-move
          vec2-turn vec2-turn-left vec2-turn-right
+         vec2-reverse
 
          DIR-UP DIR-RIGHT DIR-DOWN DIR-LEFT DIR4
 
@@ -64,6 +65,9 @@
 (define-inline (vec2-turn-left v [steps 1])
   (vec2-turn v (- steps)))
 
+(define-inline (vec2-reverse v)
+  (Vec2 (- (Vec2-row v)) (- (Vec2-col v))))
+
 (module+ test
   (check-equal? (vec2-turn-right DIR-UP) DIR-RIGHT)
   (check-equal? (vec2-turn-left DIR-UP) DIR-LEFT)
@@ -77,9 +81,7 @@
 
 (define (make-grid rows cols default)
   (Grid rows cols
-        (for/vector ([_ (in-range rows)])
-          (for/vector ([_ (in-range cols)])
-            default))))
+        (build-vector rows (lambda (_) (make-vector cols default)))))
 
 (define (rows->grid rows)
   (define data

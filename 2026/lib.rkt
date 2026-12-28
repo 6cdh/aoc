@@ -8,10 +8,13 @@
          racket/set
          racket/string
          syntax/parse/define
+         racket/pretty
          (for-syntax syntax/parse
                      racket/base))
 
 (provide @D
+         @A
+         pretty-display
          infix
          string->number/strict
          read-strings
@@ -30,24 +33,31 @@
          no-marker
          in-dfs
          in-bfs
-         in-bfs-layers)
+         in-bfs-layers
+         list-has?)
 
 (define (dbg-report expr-datum vals)
   (match vals
     [(list val)
-     (eprintf "[@D] ~s => ~s\n" expr-datum val)]
+     (eprintf "[@D] ~v => ~v\n" expr-datum val)]
     [_
-     (eprintf "[@D] ~s => (values" expr-datum)
+     (eprintf "[@D] ~v => (values" expr-datum)
      (for ([v (in-list vals)])
-       (eprintf " ~s" v))
+       (eprintf " ~v" v))
      (eprintf ")\n")])
   (apply values vals))
 
-(define-syntax-parse-rule (@D expr:expr)
+(define-syntax-parse-rule (@D exprs:expr ...)
   (call-with-values
-    (λ () expr)
+    (λ () (values exprs ...))
     (λ vals
-      (dbg-report 'expr vals))))
+      (dbg-report '(exprs ...) vals))))
+
+(define-syntax-parse-rule (@A expr)
+  (let ([val expr])
+    (when (not val)
+      (eprintf "[@A] ~s => failed!\n" 'expr)
+      (exit 1))))
 
 (define-syntax (infix stx)
   (syntax-parse stx
@@ -307,4 +317,8 @@
   (check-equal? (for/list ([layer (in-bfs-layers '(0) (λ (x) (if (< x 2) (list (add1 x)) '())) (set-marker))])
                   layer)
                 '((0) (1) (2))))
+
+(define (list-has? lst target)
+  (for/or ([v (in-list lst)])
+    (equal? v target)))
 
